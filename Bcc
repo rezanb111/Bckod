@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Bet Cap 1.2 USDT v3 (Hard Lock)
+// @name         Bet Cap 1.3 USDT (Hard Lock)
 // @namespace    https://viayoo.com/g0aztn
-// @version      0.3
-// @description  Strict hard cap at 1.2 USDT – never allows higher amount under any condition
+// @version      0.4
+// @description  Strict hard cap at 1.3 USDT – never allows higher amount
 // @author       You
 // @run-at       document-end
 // @match        https://bc.game/*
@@ -17,8 +17,8 @@
 (function () {
     'use strict';
 
-    const MAX_USDT = 1.2;
-    const FIAT_PER_USDT = { IRRFIAT: 3000000 }; // ریال به ازای هر 1 تتر
+    const MAX_USDT = 1.3;                        // ← سقف جدید
+    const FIAT_PER_USDT = { IRRFIAT: 3000000 };
     const LOCK_MS = 10000;
     const STOP_AHEAD = true;
 
@@ -31,7 +31,6 @@
         .replace(/٫/g, '.')
         .replace(/[,٬\s]/g, '');
 
-    // ---------- قیمت ارزها ----------
     function get(url, cb) {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -67,7 +66,6 @@
         return e && e.p > 0 ? MAX_USDT / e.p : 0;
     }
 
-    // ---------- پیدا کردن اجزای صفحه ----------
     function getBox() {
         const btn = document.querySelector('button[data-track="bet_amount_half"]');
         return btn ? btn.closest('.input') : null;
@@ -108,7 +106,6 @@
         return p > 0 ? 1 + p / 100 : 1;
     }
 
-    // ---------- قفل صفحه ----------
     let lockUntil = 0;
     function showLock() {
         if (Date.now() < lockUntil) return;
@@ -127,7 +124,6 @@
         showLock();
     }
 
-    // ---------- Hard clamp + intercept native setter ----------
     function formatAmount(max) {
         return (Math.floor(max * 1e8) / 1e8).toFixed(8).replace(/\.?0+$/, '') || '0';
     }
@@ -137,14 +133,12 @@
         const current = parseFloat(clean(el.value));
         if (current > max || isNaN(current)) {
             const safe = formatAmount(max);
-            // Use native setter so React/Vue doesn’t fight us as much
             nativeSetter.call(el, safe);
             el.dispatchEvent(new Event('input',  { bubbles: true }));
             el.dispatchEvent(new Event('change', { bubbles: true }));
         }
     }
 
-    // Override the value property on the specific input so the site cannot set higher values
     function protectInput(el) {
         if (!el || el.__capProtected) return;
         el.__capProtected = true;
@@ -161,7 +155,6 @@
                 const num = parseFloat(clean(v));
                 if (max > 0 && num > max) {
                     desc.set.call(this, formatAmount(max));
-                    // also trip auto-bet if it was trying to go higher
                     if (autoRunning()) trip();
                 } else {
                     desc.set.call(this, v);
@@ -171,35 +164,31 @@
         });
     }
 
-    // ---------- بررسی اصلی ----------
     function check() {
         const el = getInput();
         if (!el) return;
 
-        protectInput(el); // make sure the input is protected
+        protectInput(el);
 
         const box = getBox();
         const cur = ((box.querySelector('img') || {}).alt || '').trim();
         const max = capFor(cur);
-        if (max <= 0) return; // still loading price → do nothing
+        if (max <= 0) return;
 
         const v = parseFloat(clean(el.value));
         const running = autoRunning();
 
-        // Hard clamp
         if (v > max) {
             forceClamp(el, max);
             if (running) trip();
             return;
         }
 
-        // Stop auto-bet one step before it would exceed
         if (STOP_AHEAD && running && v * lossGrowth() > max) {
             trip();
         }
     }
 
-    // Block half / double / increase buttons when they would exceed the cap
     document.addEventListener('click', e => {
         const btn = e.target.closest('button');
         if (!btn) return;
@@ -223,8 +212,8 @@
 
         if (/half|½/i.test(track + btn.textContent)) next = current / 2;
         else if (/double|×2|2x|دوبرابر/i.test(track + btn.textContent)) next = current * 2;
-        else if (/max|maximum/i.test(track + btn.textContent)) next = max + 1; // force block
-        else next = current * 1.1; // generic increase
+        else if (/max|maximum/i.test(track + btn.textContent)) next = max + 1;
+        else next = current * 1.1;
 
         if (next > max) {
             e.preventDefault();
@@ -234,14 +223,12 @@
         }
     }, true);
 
-    // Continuous monitoring
     setInterval(check, 40);
     document.addEventListener('input',  () => setTimeout(check, 0), true);
     document.addEventListener('change', () => setTimeout(check, 0), true);
     document.addEventListener('keyup',  () => setTimeout(check, 0), true);
     document.addEventListener('click',  () => { check(); setTimeout(check, 0); }, true);
 
-    // Also watch for dynamically added inputs
     const observer = new MutationObserver(() => {
         const el = getInput();
         if (el) protectInput(el);
